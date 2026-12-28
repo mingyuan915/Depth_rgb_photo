@@ -14,7 +14,15 @@ uv pip install -e . opencv-python "torch==2.9.1+cu128" "torchvision==0.24.1+cu12
 
 双击 `camera.bat` 启动预览。左侧为 RGB 画面，右侧红近蓝远。按 **S** 覆盖保存 `out/camera-depth.png` 和 `out/camera-depth.npz`，按 **Q** 或 **Esc** 退出。不会保存 RGB 原图。
 
-NPZ 中的 `depth` 为沿光轴的估计深度（米），`focallength_px` 为模型估计焦距（像素）。相机未经标定，实际距离精度需用已知距离验证。模型使用范围见 [LICENSE_MODEL](LICENSE_MODEL)。
+NPZ 中的 `depth` 为沿光轴的估计深度（米），`focallength_px` 为使用的焦距（像素）。模型使用范围见 [LICENSE_MODEL](LICENSE_MODEL)。
+
+### USB 相机内参标定
+
+1. 关闭相机预览。用手机或平板全屏显示[棋盘格](assets/checkerboard.png)，保持宽高比，保留白边，避免反光。
+2. 双击 `calibrate.bat`。棋盘格占画面宽度一半以上，每次停稳直到计数增加。先拍中心和四角，再左右倾斜 5 次，最后上下倾斜 5 次。每次也要平移或改变距离。按 Q 取消，连续 5 分钟未采到新姿态自动超时。
+3. 程序用 12 个姿态拟合内参，留出 3 个检查重投影误差。通过后覆盖保存 `out/calibration.npz`。重新打开 `camera.bat`，看到 `Using calibrated fx` 即已启用去畸变和标定焦距。
+
+无参数文件或分辨率不匹配时使用模型估计焦距。程序只核对分辨率，更换相机或改变焦距后请重新标定。重投影误差以像素计，实际测距误差还需要用尺子独立验证。可用 `.venv\Scripts\python.exe check_calibration.py` 运行合成数据测试。
 
 <h1 align="center">Depth Pro 2: Sharp and Temporally Consistent Metric Monocular Depth</h1>
 

@@ -10,12 +10,25 @@ from depth_pro_2 import create_model_and_transforms
 from depth_pro_2.cli import color_scale, colorize, inverse_metric_depth, write_npz
 
 
+def calibration(size):
+    path = Path("out/calibration.npz")
+    if not path.exists():
+        return None, None
+    with np.load(path) as data:
+        if tuple(data["size"]) != size:
+            print("Camera resolution changed. Ignoring calibration.")
+            return None, None
+        k = data["matrix"]
+        maps = cv2.initUndistortRectifyMap(k, data["distortion"], None, k, size, cv2.CV_16SC2)
+        print("Using calibrated fx:", k[0, 0])
+        return float(k[0, 0]), maps
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     model, transform = create_model_and_transforms("depthpro2-s", device="cuda")
-    stream = model.stream(mode="unbuffered", window=4)
     title = "Depth Pro 2 | RGB + depth | S: save | Q: quit"
     camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
     try:
@@ -28,6 +41,11 @@ def main():
             count += 1
             if count <= 10:  # Allow auto-exposure to settle.
                 continue
+            if count == 11:
+                focal, maps = calibration(frame.shape[1::-1])
+                stream = model.stream(mode="unbuffered", window=4, f_px=focal)
+            if maps is not None:
+                frame = cv2.remap(frame, *maps, cv2.INTER_LINEAR)
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             prediction, = stream.step(transform(rgb))
             inverse = inverse_metric_depth(prediction)
