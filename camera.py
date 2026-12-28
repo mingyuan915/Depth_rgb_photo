@@ -1,0 +1,63 @@
+"""Windows USB camera preview. Run with --check for a short capture and depth test."""
+
+import argparse
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from depth_pro_2 import create_model_and_transforms
+from depth_pro_2.cli import color_scale, colorize, inverse_metric_depth, write_npz
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    model, transform = create_model_and_transforms("depthpro2-s", device="cuda")
+    stream = model.stream(mode="unbuffered", window=4)
+    title = "Depth Pro 2 | RGB + depth | S: save | Q: quit"
+    camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    try:
+        count = 0
+        scale = None
+        while True:
+            ok, frame = camera.read()
+            if not ok:
+                raise RuntimeError("Cannot read USB camera 0. Close other camera apps and retry.")
+            count += 1
+            if count <= 10:  # Allow auto-exposure to settle.
+                continue
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            prediction, = stream.step(transform(rgb))
+            inverse = inverse_metric_depth(prediction)
+            if scale is None:
+                scale = color_scale(inverse)
+            depth_bgr = cv2.cvtColor(colorize(inverse, scale), cv2.COLOR_RGB2BGR)
+            if args.check:
+                if count < 18:
+                    continue
+                assert frame.std() > 0 and inverse.shape == frame.shape[:2]
+                assert np.isfinite(inverse).all() and inverse.min() >= 0 and np.ptp(inverse) > 0
+                print("8 predictions:", inverse.shape, prediction["depth"].device)
+            else:
+                cv2.imshow(title, np.hstack((frame, depth_bgr)))
+                key = cv2.waitKey(1) & 255
+                if key in (27, ord("q")) or cv2.getWindowProperty(title, cv2.WND_PROP_VISIBLE) < 1:
+                    break
+                if key != ord("s"):
+                    continue
+            Path("out").mkdir(exist_ok=True)
+            if not cv2.imwrite("out/camera-depth.png", depth_bgr):
+                raise OSError("Cannot write depth image")
+            write_npz(Path("out/camera-depth.npz"), prediction)
+            print("Saved out/camera-depth.png and out/camera-depth.npz")
+            if args.check:
+                break
+    finally:
+        camera.release()
+        cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()

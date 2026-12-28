@@ -1,5 +1,21 @@
 # Depth_rgb_photo
 
+## Windows USB 摄像头
+
+基于 [Apple Depth Pro 2](https://github.com/apple-aiml-research/ml-depth-pro-2)，使用 S 模型和 4 帧实时窗口。以下命令适用于已安装 uv、支持 CUDA 12.8 的 NVIDIA 显卡环境。在项目根目录打开 PowerShell，首次安装执行
+
+```powershell
+uv venv --python 3.11
+uv pip install -e . opencv-python "torch==2.9.1+cu128" "torchvision==0.24.1+cu128" --index https://download.pytorch.org/whl/cu128 --index-strategy unsafe-best-match
+.\camera.bat --check
+```
+
+首次启动自动下载 S 和视场角模型，也可将下方 Models 表中的 S 权重及表后的视场角权重按原文件名放进 `checkpoints`。自检会打开默认摄像头，预热后推理 8 帧并保存最后一帧的深度结果。
+
+双击 `camera.bat` 启动预览。左侧为 RGB 画面，右侧红近蓝远。按 **S** 覆盖保存 `out/camera-depth.png` 和 `out/camera-depth.npz`，按 **Q** 或 **Esc** 退出。不会保存 RGB 原图。
+
+NPZ 中的 `depth` 为沿光轴的估计深度（米），`focallength_px` 为模型估计焦距（像素）。相机未经标定，实际距离精度需用已知距离验证。模型使用范围见 [LICENSE_MODEL](LICENSE_MODEL)。
+
 <h1 align="center">Depth Pro 2: Sharp and Temporally Consistent Metric Monocular Depth</h1>
 
 <p align="center">
