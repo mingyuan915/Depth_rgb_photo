@@ -1,6 +1,8 @@
 """Windows USB camera preview. Run with --check for a short capture and depth test."""
 
 import argparse
+import ctypes
+import time
 from pathlib import Path
 
 import cv2
@@ -29,11 +31,18 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     model, transform = create_model_and_transforms("depthpro2-s", device="cuda")
-    title = "Depth Pro 2 | RGB + depth | S: save | Q: quit"
+    title = "Depth Pro 2 | RGB + depth | S / Space: save | Q / Esc: quit"
     camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
     try:
         count = 0
         scale = None
+        saved_until = 0
+        if not args.check:
+            cv2.namedWindow(title)
+            # Keep IME composition from consuming shortcuts in this window and its child.
+            hwnd = ctypes.windll.user32.FindWindowW(None, title)
+            if hwnd:
+                ctypes.windll.imm32.ImmAssociateContextEx(hwnd, None, 1)
         while True:
             ok, frame = camera.read()
             if not ok:
@@ -59,16 +68,22 @@ def main():
                 assert np.isfinite(inverse).all() and inverse.min() >= 0 and np.ptp(inverse) > 0
                 print("8 predictions:", inverse.shape, prediction["depth"].device)
             else:
-                cv2.imshow(title, np.hstack((frame, depth_bgr)))
+                preview = np.hstack((frame, depth_bgr))
+                if time.monotonic() < saved_until:
+                    cv2.rectangle(preview, (0, 0), (340, 40), (0, 0, 0), -1)
+                    cv2.putText(preview, "Saved: camera-depth.png + .npz", (8, 27),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
+                cv2.imshow(title, preview)
                 key = cv2.waitKey(1) & 255
-                if key in (27, ord("q")) or cv2.getWindowProperty(title, cv2.WND_PROP_VISIBLE) < 1:
+                if key in (27, ord("q"), ord("Q")) or cv2.getWindowProperty(title, cv2.WND_PROP_VISIBLE) < 1:
                     break
-                if key != ord("s"):
+                if key not in (ord("s"), ord("S"), 32):
                     continue
             Path("out").mkdir(exist_ok=True)
             if not cv2.imwrite("out/camera-depth.png", depth_bgr):
                 raise OSError("Cannot write depth image")
             write_npz(Path("out/camera-depth.npz"), prediction)
+            saved_until = time.monotonic() + 2
             print("Saved out/camera-depth.png and out/camera-depth.npz")
             if args.check:
                 break
